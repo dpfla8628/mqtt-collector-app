@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.iris.partners.mqttcollector.mapper.MqttCollectorMapper">
+
+  <insert id="insertBmsCondition" parameterType="com.iris.partners.mqttcollector.model.BmsCondition">
+      INSERT INTO BMS_CONDITION (collect_datetime, lat, lon, op_mode, sys_mode, uni_posi, fuel_lv, sog, pb_data, pb_prg, pb_est, alert_m, vehicle_id)
+      VALUES (#{collectDatetime}, #{lat}, #{lon}, #{opMode}, #{sysMode}, #{uniPosi}, #{fuelLv}, #{sog}, #{pbData}, #{pbPrg}, #{pbEst}, #{alertM}, #{vehicleId})
+  </insert>
+  <insert id="insertBmsInfo" parameterType="com.iris.partners.mqttcollector.model.BmsInfo">
+      INSERT INTO BMS_INFO (sw_ver1, sw_ver2, sw_ver3, collect_datetime, vehicle_id)
+      VALUES (#{swVer1}, #{swVer2}, #{swVer3}, #{collectDatetime}, #{vehicleId})
+  </insert>
+  <insert id="insertBmsLog" parameterType="com.iris.partners.mqttcollector.model.BmsLog">
+    INSERT INTO BMS_LOG (
+        collect_datetime, err_code, eg_time, eg_rpm, roll, pitch, 
+        fuel_cons, oside_temp, slam_pre, quality, head_type, num_sv, 
+        age, hdop, bt_volt, eg_wtemp, mow_time, ster_ins, ster_fb, 
+        trv_ins, trv_fb, wk_area, reel_mt, soot_perc, eg_hyd, 
+        eg_dmtorq, eg_torq, eg_lfac, eg_acel1, eg_dmrpm, 
+        eg_fuelcons, eg_thtop, eg_boost, inm_temp, atms_press, 
+        inair_temp, rail_press, inair_vol, doc_temp, dpf_temp1, 
+        dpf_difp, dpf_temp2, dpf_lv, dpf_st, reg_st, reg_sw, vehicle_id
+    ) VALUES (
+        #{collectDatetime}, #{errCode}, #{egTime}, #{egRpm}, #{roll}, #{pitch}, 
+        #{fuelCons}, #{osideTemp}, #{slamPre}, #{quality}, #{headType}, #{numSv}, 
+        #{age}, #{hdop}, #{btVolt}, #{egWtemp}, #{mowTime}, #{sterIns}, #{sterFb}, 
+        #{trvIns}, #{trvFb}, #{wkArea}, #{reelMt}, #{sootPerc}, #{egHyd}, 
+        #{egDmtorq}, #{egTorq}, #{egLfac}, #{egAcel1}, #{egDmrpm}, 
+        #{egFuelcons}, #{egThtop}, #{egBoost}, #{inmTemp}, #{atmsPress}, 
+        #{inairTemp}, #{railPress}, #{inairVol}, #{docTemp}, #{dpfTemp1}, 
+        #{dpfDifp}, #{dpfTemp2}, #{dpfLv}, #{dpfSt}, #{regSt}, #{regSw}, #{vehicleId}
+    )
+  </insert>
+
+</mapper>
