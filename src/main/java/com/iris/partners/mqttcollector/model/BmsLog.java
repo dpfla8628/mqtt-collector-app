@@ -8,7 +8,7 @@ import lombok.Setter;
 @Setter
 @Getter
 public class BmsLog {
-
+    private String tcoreId;
     private Timestamp collectDatetime;
     private Integer errCode;
     private Float egTime;

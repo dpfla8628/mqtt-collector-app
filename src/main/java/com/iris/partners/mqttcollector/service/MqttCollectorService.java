@@ -106,18 +106,18 @@ public class MqttCollectorService {
                     if (!found) {
                         System.out.println(resourceName+"에 대한 id가 존재하지 않습니다.");
                     }
-
-                    // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
-                    if (topic.contains("condition/")) {
-                        processConditionMessage(messagePayload);
-                    } else if (topic.contains("log/")) {
-                        processLogMessage(messagePayload);
-                    } else if (topic.contains("info/")) {
-                        processInfoMessage(messagePayload);
-                    }
-
-                    // 3. kafka 전송
+                    
                     if (tcore_id != null) {
+                        // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
+                        if (topic.contains("condition/")) {
+                            processConditionMessage(messagePayload, tcore_id);
+                        } else if (topic.contains("log/")) {
+                            processLogMessage(messagePayload, tcore_id);
+                        } else if (topic.contains("info/")) {
+                            processInfoMessage(messagePayload, tcore_id);
+                        }
+
+                        // 3. kafka 전송
                         mqttKafkaProducer(messagePayload, tcore_id);
                     }
                 }
@@ -257,7 +257,7 @@ public class MqttCollectorService {
         return resourceList;
     }
     // Condition MQTT 메시지를 DB에 저장하는 메소드
-    private void processConditionMessage(String message) {
+    private void processConditionMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -265,6 +265,7 @@ public class MqttCollectorService {
     
             // 각 필드 추출 및 null 체크
             BmsCondition bmsCondition = new BmsCondition();
+            bmsCondition.setTcoreId(tcore_id);
             bmsCondition.setCollectDatetime(new Timestamp(System.currentTimeMillis()));
             bmsCondition.setLat(jsonNode.has("lat") ? jsonNode.get("lat").asDouble(0.0) : null); // 0.0은 기본값
             bmsCondition.setLon(jsonNode.has("lon") ? jsonNode.get("lon").asDouble(0.0) : null);
@@ -288,7 +289,7 @@ public class MqttCollectorService {
         }
     }
     // Info MQTT 메시지를 DB에 저장하는 메소드
-    private void processInfoMessage(String message) {
+    private void processInfoMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -296,6 +297,7 @@ public class MqttCollectorService {
 
             // BmsInfo 객체 생성
             BmsInfo bmsInfo = new BmsInfo();
+            bmsInfo.setTcoreId(tcore_id);
             bmsInfo.setSwVer1(jsonNode.has("sw_ver1") ? jsonNode.get("sw_ver1").asText() : null);
             bmsInfo.setSwVer2(jsonNode.has("sw_ver2") ? jsonNode.get("sw_ver2").asText() : null);
             bmsInfo.setSwVer3(jsonNode.has("sw_ver3") ? jsonNode.get("sw_ver3").asText() : null);
@@ -311,7 +313,7 @@ public class MqttCollectorService {
         }
     }
     // Log MQTT 메시지를 DB에 저장하는 메소드
-    private void processLogMessage(String message) {
+    private void processLogMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -319,6 +321,7 @@ public class MqttCollectorService {
 
             // BmsLog 객체 생성
             BmsLog bmsLog = new BmsLog();
+            bmsLog.setTcoreId(tcore_id);
             bmsLog.setCollectDatetime(new Timestamp(System.currentTimeMillis()));
             bmsLog.setErrCode(jsonNode.has("err_code") ? jsonNode.get("err_code").asInt() : null);
             bmsLog.setEgTime(jsonNode.has("eg_time") ? jsonNode.get("eg_time").floatValue() : null);

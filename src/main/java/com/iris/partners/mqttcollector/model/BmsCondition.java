@@ -9,6 +9,7 @@ import lombok.Setter;
 @Getter
 public class BmsCondition {
 
+    private String tcoreId;
     private Timestamp collectDatetime;
     private Double lat;
     private Double lon;
