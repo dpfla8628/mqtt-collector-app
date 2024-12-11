@@ -128,10 +128,15 @@ public class MqttCollectorService {
                 }
             };
 
+            client.setCallback(callback);
+
             // 브로커 연결
-            System.out.println("Connecting to broker: " + MQTT_BROKER);
             client.connect(options);
-            System.out.println("Connected successfully");
+            if (client.isConnected()) {
+                System.out.println("Successfully connected to broker.");
+            } else {
+                System.out.println("Failed to connect to broker.");
+            }
 
             // 모든 토픽 구독
             System.out.println("Subscribing to topic: " + MQTT_TOPIC);
