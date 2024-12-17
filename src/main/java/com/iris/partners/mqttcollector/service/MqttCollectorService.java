@@ -24,6 +24,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -37,6 +39,7 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 
 @Service
+@EnableScheduling  // 스케줄링 기능을 활성화
 public class MqttCollectorService {
 
     @Autowired
@@ -61,12 +64,99 @@ public class MqttCollectorService {
     @Value("${onevision.resource.url}")
     private String resourceUrl;
 
-    public void monitoring() {
-        try {
+    private List<String> messageList = new ArrayList<>(); // 메시지 리스트
+
+    @Scheduled(fixedRate = 1000)  // 1초마다 실행
+    private void processBulkInsert() {
+        if (!messageList.isEmpty()) {
+            // 배열에 쌓인 데이터를 Bulk Insert
+            System.out.println("Bulk Insert Start");
+            
+            // 장비명 추출
+            String resourceName = extractResourceNameWithRegex(topic);
+            
+            // 1. 장비 ID 추출
+            String tcore_id = null;
+            boolean found = false;
+            
             // 1. 전체 장비 정보 조회
             // linkaidata-master01
             List<JSONObject> resourceList = getAllResourceList();
+
+            // null 체크 추가
+            if (resourceList == null || resourceList.isEmpty()) {
+                System.out.println("Resource list is null or empty.");
+                // 필요한 처리를 추가 (예: 빈 리스트 반환, 예외 발생 등)
+                return; // 또는 예외를 던져서 처리 흐름을 중단할 수 있음
+            }
+
+            // 정상적으로 resourceList가 존재하는 경우 처리
+            for (JSONObject resource : resourceList) {
+                if (resource.getString("resourceName").equals(resourceName)) {
+                    tcore_id = Integer.toString(resource.getInt("resourceId"));
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                System.out.println(resourceName+"에 대한 id가 존재하지 않습니다.");
+            }
             
+            List<BmsCondition> conditionList = new ArrayList<>();
+            List<BmsLog> logList = new ArrayList<>();
+            List<BmsInfo> infoList = new ArrayList<>();
+
+            String name = null;
+            if (tcore_id != null) {
+                for (String messagePayload : messageList) {
+                    // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
+                    if (topic.contains("condition/")) {
+                        name = "condition";
+                        BmsCondition bmsCondition = processConditionMessage(messagePayload, tcore_id);
+                        if (bmsCondition != null) {
+                            conditionList.add(bmsCondition);
+                        }
+                    } else if (topic.contains("log/")) {
+                        name = "log";
+                        BmsLog bmsLog = processLogMessage(messagePayload, tcore_id);
+                        if (bmsLog != null) {
+                            logList.add(bmsLog);
+                        }
+                    } else if (topic.contains("info/")) {
+                        name = "info";
+                        BmsInfo bmsinfo = processInfoMessage(messagePayload, tcore_id);
+                        if (bmsinfo != null) {
+                            infoList.add(bmsinfo);
+                        }
+                    }
+                }
+                // condition Bulk Insert를 위해 리스트 전달
+                if (!conditionList.isEmpty()) {
+                    mqttCollectorMapper.insertBmsCondition(conditionList);
+                    System.out.println("Condition Bulk Insert completed.");
+                }
+                // log Bulk Insert를 위해 리스트 전달
+                if (!logList.isEmpty()) {
+                    mqttCollectorMapper.insertBmsLog(logList);
+                    System.out.println("Log Bulk Insert completed.");
+                }
+                // info Bulk Insert를 위해 리스트 전달
+                if (!infoList.isEmpty()) {
+                    mqttCollectorMapper.insertBmsInfo(infoList);
+                    System.out.println("Info Bulk Insert completed.");
+                }
+                for (String messagePayload : messageList) {
+                    // 3. kafka 전송
+                    mqttKafkaProducer(messagePayload, tcore_id, name);
+                }
+                // 데이터 처리 후 리스트 비우기
+                messageList.clear();
+            }
+        }
+    }
+
+    public void monitoring() {
+        try {
             // MQTT 클라이언트 생성
             MqttClient client = new MqttClient(MQTT_BROKER, CLIENT_ID);
 
@@ -93,43 +183,9 @@ public class MqttCollectorService {
                 public void messageArrived(String topic, MqttMessage message) {
                     String messagePayload = new String(message.getPayload());
                     System.out.printf("Message received - Topic: %s, Message: %s%n", topic, messagePayload);
-                    
-                    // 장비명 추출
-                    String resourceName = extractResourceNameWithRegex(topic);
 
-                    // 1. 장비 ID 추출
-                    String tcore_id = null;
-                    boolean found = false;
-                    
-                    for (JSONObject resource : resourceList) {
-                        if (resource.getString("resourceName").equals(resourceName)) {
-                            tcore_id = Integer.toString(resource.getInt("resourceId"));
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        System.out.println(resourceName+"에 대한 id가 존재하지 않습니다.");
-                    }
-                    
-
-                    String name = null;
-                    if (tcore_id != null) {
-                        // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
-                        if (topic.contains("condition/")) {
-                            name = "condition";
-                            processConditionMessage(messagePayload, tcore_id);
-                        } else if (topic.contains("log/")) {
-                            name = "log";
-                            processLogMessage(messagePayload, tcore_id);
-                        } else if (topic.contains("info/")) {
-                            name = "info";
-                            processInfoMessage(messagePayload, tcore_id);
-                        }
-
-                        // 3. kafka 전송
-                        mqttKafkaProducer(messagePayload, tcore_id, name);
-                    }
+                    // 메시지를 1초 단위로 List에 저장
+                    messageList.add(messagePayload);
                 }
 
                 @Override
@@ -262,7 +318,7 @@ public class MqttCollectorService {
         return resourceList;
     }
     // Condition MQTT 메시지를 DB에 저장하는 메소드
-    private void processConditionMessage(String message, String tcore_id) {
+    private BmsCondition processConditionMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -285,16 +341,15 @@ public class MqttCollectorService {
             bmsCondition.setAlertM(jsonNode.has("alert_m") ? jsonNode.get("alert_m").asText(null) : null);
             bmsCondition.setVehicleId(jsonNode.has("vehicleId") ? jsonNode.get("vehicleId").asText(null) : null);
     
-            // Mapper를 통해 DB에 삽입
-            mqttCollectorMapper.insertBmsCondition(bmsCondition);
-            System.out.println("Data inserted into database successfully.");
+            return bmsCondition;
         } catch (Exception e) {
             e.printStackTrace();
-            System.err.println("Error processing message: " + e.getMessage());
+            System.err.println("Error parsing message: " + e.getMessage());
         }
+        return null;
     }
     // Info MQTT 메시지를 DB에 저장하는 메소드
-    private void processInfoMessage(String message, String tcore_id) {
+    private BmsInfo processInfoMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -309,16 +364,15 @@ public class MqttCollectorService {
             bmsInfo.setCollectDatetime(new Timestamp(System.currentTimeMillis()));
             bmsInfo.setVehicleId(jsonNode.has("vehicle_id") ? jsonNode.get("vehicle_id").asText() : null);
 
-            // Mapper를 통해 DB에 삽입
-            mqttCollectorMapper.insertBmsInfo(bmsInfo);
-            System.out.println("Info data inserted into database successfully.");
+            return bmsInfo;
         } catch (Exception e) {
             e.printStackTrace();
-            System.err.println("Error processing info message: " + e.getMessage());
+            System.err.println("Error parsing info message: " + e.getMessage());
         }
+        return null;
     }
     // Log MQTT 메시지를 DB에 저장하는 메소드
-    private void processLogMessage(String message, String tcore_id) {
+    private BmsLog processLogMessage(String message, String tcore_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -378,13 +432,12 @@ public class MqttCollectorService {
 
             bmsLog.setVehicleId(jsonNode.has("vehicle_id") ? jsonNode.get("vehicle_id").asText() : null);
 
-            // Mapper를 통해 DB에 삽입
-            mqttCollectorMapper.insertBmsLog(bmsLog);
-            System.out.println("Log data inserted into database successfully.");
+            return bmsLog;
         } catch (Exception e) {
             e.printStackTrace();
-            System.err.println("Error processing log message: " + e.getMessage());
+            System.err.println("Error parsing log message: " + e.getMessage());
         }
+        return null;
     }
     // 메시지 처리 및 Kafka 전송
     public void mqttKafkaProducer(String messagePayload, String tcore_id, String name) {
