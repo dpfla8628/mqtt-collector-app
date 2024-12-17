@@ -384,9 +384,6 @@ public class MqttCollectorService {
     // 메시지 처리 및 Kafka 전송
     public void mqttKafkaProducer(String messagePayload, String tcore_id, String name) {
         try {
-            System.out.println("==============================================");
-            System.out.println("kafka producer");
-            System.out.println("==============================================");
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
             JsonNode jsonNode = objectMapper.readTree(messagePayload);
