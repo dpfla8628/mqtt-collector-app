@@ -76,6 +76,11 @@ public class MqttCollectorService {
             options.setPassword(MQTT_PASSWORD.toCharArray());
             options.setCleanSession(false); // 지속 세션 사용
 
+            // 타임아웃 및 유지 옵션 추가
+            options.setKeepAliveInterval(120); // 120초마다 ping 전송
+            options.setAutomaticReconnect(true); // 자동 재연결 설정
+            options.setConnectionTimeout(60); // 연결 타임아웃을 60초로 설정
+
             // 콜백 함수 설정
             MqttCallback callback = new MqttCallback() {
                 @Override
