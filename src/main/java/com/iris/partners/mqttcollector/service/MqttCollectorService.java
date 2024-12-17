@@ -107,18 +107,23 @@ public class MqttCollectorService {
                         System.out.println(resourceName+"에 대한 id가 존재하지 않습니다.");
                     }
                     
+
+                    String name = null;
                     if (tcore_id != null) {
                         // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
                         if (topic.contains("condition/")) {
+                            name = "condition";
                             processConditionMessage(messagePayload, tcore_id);
                         } else if (topic.contains("log/")) {
+                            name = "log";
                             processLogMessage(messagePayload, tcore_id);
                         } else if (topic.contains("info/")) {
+                            name = "info";
                             processInfoMessage(messagePayload, tcore_id);
                         }
 
                         // 3. kafka 전송
-                        mqttKafkaProducer(messagePayload, tcore_id);
+                        mqttKafkaProducer(messagePayload, tcore_id, name);
                     }
                 }
 
@@ -144,28 +149,23 @@ public class MqttCollectorService {
 
 
             // test
-            // String testTopic = "log/USP160-16001/";
+            // String testTopic = "condition/UGM170-10002/";
             // String testMessagePayload = "{\n" +
-            //         "    \"err_code\":0,\n" +
-            //         "    \"eg_time\":25.3,\n" +
-            //         "    \"eg_rpm\":2700,\n" +
-            //         "    \"roll\":25.1,\n" +
-            //         "    \"pitch\":8.3,\n" +
-            //         "    \"oside_temp\":28.2,\n" +
-            //         "    \"slam_pre\":0.0,\n" +
-            //         "    \"quality\":4,\n" +
-            //         "    \"head_type\":2,\n" +
-            //         "    \"num_sv\":27,\n" +
-            //         "    \"age\":1.4,\n" +
-            //         "    \"hdop\":0.7,\n" +
-            //         "    \"bt_volt\":13.5,\n" +
-            //         "    \"eg_wtemp\":75,\n" +
-            //         "    \"mow_time\":6.3,\n" +
-            //         "    \"ster_ins\":0.0,\n" +
-            //         "    \"ster_fb\":-3.6,\n" +
-            //         "    \"trv_ins\":0,\n" +
-            //         "    \"trv_fb\":75\n" +
-            //         "}";
+            // "    \"datatime\":\"24/12/11_14:48:34.832\",\n" +
+            // "    \"timezone\":9.00,\n" +
+            // "    \"lat\":35.472452223,\n" +
+            // "    \"lon\":140.255159155,\n" +
+            // "    \"op_mode\":3,\n" +
+            // "    \"sys_mode\":2,\n" +
+            // "    \"uni_posi\":2,\n" +
+            // "    \"fuel_lv\":54,\n" +
+            // "    \"sog\":4.8,\n" +
+            // "    \"pb_data\":\"T1TES2\",\n" +
+            // "    \"pb_prg\":72.2,\n" +
+            // "    \"pb_est\":1,\n" +
+            // "    \"alert_m\":null\n" +
+            // "}";
+    
         
             // MqttMessage testMessage = new MqttMessage(testMessagePayload.getBytes());
         
@@ -382,8 +382,11 @@ public class MqttCollectorService {
         }
     }
     // 메시지 처리 및 Kafka 전송
-    public void mqttKafkaProducer(String messagePayload, String tcore_id) {
+    public void mqttKafkaProducer(String messagePayload, String tcore_id, String name) {
         try {
+            System.out.println("==============================================");
+            System.out.println("kafka producer");
+            System.out.println("==============================================");
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
             JsonNode jsonNode = objectMapper.readTree(messagePayload);
@@ -392,7 +395,7 @@ public class MqttCollectorService {
             Map<String, Object> kafkaData = new HashMap<>();
 
             // 필수 필드: name
-            kafkaData.put("name", "mqtt-collector");
+            kafkaData.put("name", name);
 
             // fields 구성
             Map<String, Object> fields = new HashMap<>();
