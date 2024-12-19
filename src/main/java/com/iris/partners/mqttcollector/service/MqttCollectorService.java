@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.sql.Timestamp;
 
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
@@ -27,6 +28,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,13 +37,20 @@ import com.iris.partners.mqttcollector.mapper.MqttCollectorMapper;
 import com.iris.partners.mqttcollector.model.BmsCondition;
 import com.iris.partners.mqttcollector.model.BmsInfo;
 import com.iris.partners.mqttcollector.model.BmsLog;
+import com.iris.partners.mqttcollector.model.ResourceData;
 
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 
+import org.springframework.kafka.annotation.KafkaListener;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 @Service
 @EnableScheduling  // 스케줄링 기능을 활성화
 public class MqttCollectorService {
+
+    private Logger log = LoggerFactory.getLogger(this.getClass());
 
     @Autowired
     private MqttCollectorMapper mqttCollectorMapper;
@@ -64,51 +74,73 @@ public class MqttCollectorService {
     @Value("${onevision.resource.url}")
     private String resourceUrl;
 
-    private List<String> messageList = new ArrayList<>(); // 메시지 리스트
+    List<Map<String, String>> messageList = new ArrayList<>(); // 메시지 리스트
 
+    private List<JSONObject> resourceList = new ArrayList<>(); // 장비 리스트
+
+    /**
+     * Consume.
+     *
+     * @param message the message
+     */
+    @KafkaListener(topics = {"${kafka.consume.topics.application-sync}"}, groupId = "${kafka.consume.group-id}")
+    public void consume(ConsumerRecord<?, Map<String, String>> message) {
+        try {
+            log.info("Resource list has been updated");
+            ResourceData resourceData = (ResourceData) new ObjectMapper().readValue(String.valueOf(message.value()), ResourceData.class);
+            JSONObject newResource = new JSONObject();
+            if (resourceData.getType().equals("CREATE")) {
+                // 필요한 필드만 추출하여 새로운 JSON 객체 생성
+                newResource.put("resourceId", resourceData.getResourceId());
+                newResource.put("resourceName", resourceData.getMessage().getResourceName());
+                resourceList.add(newResource);
+            } else if (resourceData.getType().equals("DELETE")) {
+                // DELETE 이벤트 처리: resourceId가 일치하는 항목 제거
+                resourceList.removeIf(resource -> 
+                resource.get("resourceId").toString().equals(resourceData.getResourceId())
+                );
+            }
+        } catch (Exception e) {
+            log.error("Error consuming Kafka message", e);
+        }
+    }
     @Scheduled(fixedRate = 1000)  // 1초마다 실행
     private void processBulkInsert() {
         if (!messageList.isEmpty()) {
             // 배열에 쌓인 데이터를 Bulk Insert
-            System.out.println("Bulk Insert Start");
+            log.info("Bulk Insert Start");
+                
+            Integer count = 0;
             
-            // 장비명 추출
-            String resourceName = extractResourceNameWithRegex(topic);
-            
-            // 1. 장비 ID 추출
-            String tcore_id = null;
-            boolean found = false;
-            
-            // 1. 전체 장비 정보 조회
-            // linkaidata-master01
-            List<JSONObject> resourceList = getAllResourceList();
+            Map<String, JSONObject> resourceMap = resourceList.stream()
+                .collect(Collectors.toMap(resource -> resource.getString("resourceName"), resource -> resource));
 
-            // null 체크 추가
-            if (resourceList == null || resourceList.isEmpty()) {
-                System.out.println("Resource list is null or empty.");
-                // 필요한 처리를 추가 (예: 빈 리스트 반환, 예외 발생 등)
-                return; // 또는 예외를 던져서 처리 흐름을 중단할 수 있음
-            }
-
-            // 정상적으로 resourceList가 존재하는 경우 처리
-            for (JSONObject resource : resourceList) {
-                if (resource.getString("resourceName").equals(resourceName)) {
+            for (Map<String, String> messageMap : messageList) {
+                String topic = messageMap.get("topic");
+                String resourceName = extractResourceNameWithRegex(topic);
+                String tcore_id = null;
+                
+                JSONObject resource = resourceMap.get(resourceName);
+                if (resource != null) {
                     tcore_id = Integer.toString(resource.getInt("resourceId"));
-                    found = true;
-                    break;
+                    messageMap.put("tcore_id", tcore_id);
+                    count++;
+                } else {
+                    log.debug("No Resource found for the topic: {}. Unable to process data.", topic);
                 }
             }
-            if (!found) {
-                System.out.println(resourceName+"에 대한 id가 존재하지 않습니다.");
-            }
             
-            List<BmsCondition> conditionList = new ArrayList<>();
-            List<BmsLog> logList = new ArrayList<>();
-            List<BmsInfo> infoList = new ArrayList<>();
-
-            String name = null;
-            if (tcore_id != null) {
-                for (String messagePayload : messageList) {
+            // 후속 데이터 처리 및 Bulk Insert
+            if (count > 0) {
+                List<BmsCondition> conditionList = new ArrayList<>();
+                List<BmsLog> logList = new ArrayList<>();
+                List<BmsInfo> infoList = new ArrayList<>();
+                String name = null;
+                
+                for (Map<String, String> messageMap : messageList) {
+                    String messagePayload = messageMap.get("message");  // "message" 키에 해당하는 값 추출
+                    String topic = messageMap.get("topic");  // "topic" 키에 해당하는 값 추출
+                    String tcore_id = messageMap.get("tcore_id");  // "tcore_id" 키에 해당하는 값 추출
                     // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
                     if (topic.contains("condition/")) {
                         name = "condition";
@@ -133,19 +165,21 @@ public class MqttCollectorService {
                 // condition Bulk Insert를 위해 리스트 전달
                 if (!conditionList.isEmpty()) {
                     mqttCollectorMapper.insertBmsCondition(conditionList);
-                    System.out.println("Condition Bulk Insert completed.");
+                    log.info("Condition Bulk Insert completed.");
                 }
                 // log Bulk Insert를 위해 리스트 전달
                 if (!logList.isEmpty()) {
                     mqttCollectorMapper.insertBmsLog(logList);
-                    System.out.println("Log Bulk Insert completed.");
+                    log.info("Log Bulk Insert completed.");
                 }
                 // info Bulk Insert를 위해 리스트 전달
                 if (!infoList.isEmpty()) {
                     mqttCollectorMapper.insertBmsInfo(infoList);
-                    System.out.println("Info Bulk Insert completed.");
+                    log.info("Info Bulk Insert completed.");
                 }
-                for (String messagePayload : messageList) {
+                for (Map<String, String> messageMap : messageList) {
+                    String messagePayload = messageMap.get("message");  // "message" 키에 해당하는 값 추출
+                    String tcore_id = messageMap.get("tcore_id");  // "tcore_id" 키에 해당하는 값 추출
                     // 3. kafka 전송
                     mqttKafkaProducer(messagePayload, tcore_id, name);
                 }
@@ -157,6 +191,10 @@ public class MqttCollectorService {
 
     public void monitoring() {
         try {
+            // 1. 전체 장비 정보 조회
+            // linkaidata-master01
+            resourceList = getAllResourceList();
+
             // MQTT 클라이언트 생성
             MqttClient client = new MqttClient(MQTT_BROKER, CLIENT_ID);
 
@@ -175,22 +213,29 @@ public class MqttCollectorService {
             MqttCallback callback = new MqttCallback() {
                 @Override
                 public void connectionLost(Throwable cause) {
-                    System.out.println("Connection lost: " + cause.getMessage());
+                    log.warn("Connection lost: {}", cause.getMessage());
                 }
 
                 // mqtt 메시지 수신
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
                     String messagePayload = new String(message.getPayload());
-                    System.out.printf("Message received - Topic: %s, Message: %s%n", topic, messagePayload);
+                    // log.info("Message received - Topic: {}, Message: {}", topic, messagePayload);
 
                     // 메시지를 1초 단위로 List에 저장
-                    messageList.add(messagePayload);
+                    Map<String, String> messageData = new HashMap<>();
+                    messageData.put("topic", topic);
+                    messageData.put("message", messagePayload);
+                    messageList.add(messageData);
                 }
 
                 @Override
                 public void deliveryComplete(IMqttDeliveryToken token) {
-                    System.out.println("Delivery complete for message ID: " + token.getMessageId());
+                    try {
+                        log.info("Delivery complete for message ID: {}", token.getMessageId());
+                    } catch (Exception e) {
+                        log.error("Error retrieving message ID", e);
+                    }
                 }
             };
 
@@ -199,13 +244,13 @@ public class MqttCollectorService {
             // 브로커 연결
             client.connect(options);
             if (client.isConnected()) {
-                System.out.println("Successfully connected to broker.");
+                log.info("Successfully connected to broker.");
             } else {
-                System.out.println("Failed to connect to broker.");
+                log.warn("Failed to connect to broker.");
             }
 
             // 모든 토픽 구독
-            System.out.println("Subscribing to topic: " + MQTT_TOPIC);
+            log.info("Subscribing to topic: {}", MQTT_TOPIC);
             client.subscribe(MQTT_TOPIC);
 
 
@@ -240,8 +285,7 @@ public class MqttCollectorService {
 
 
         } catch (MqttException e) {
-            System.err.println("Error connecting to MQTT broker: " + e.getMessage());
-            e.printStackTrace();
+            log.error("Error connecting to MQTT broker", e);
         }
     }
     public static String extractResourceNameWithRegex(String topic) {
@@ -291,10 +335,10 @@ public class MqttCollectorService {
                 // 필요한 데이터만 추출하여 새로운 배열 생성
                 return extractResourceData(jsonArray);
             } else {
-                System.out.println("GET request failed. Response Code: " + responseCode);
+                log.warn("GET request failed. Response Code: {}", responseCode);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("Error fetching resource list", e);
         }
         return null;
     }
@@ -343,8 +387,7 @@ public class MqttCollectorService {
     
             return bmsCondition;
         } catch (Exception e) {
-            e.printStackTrace();
-            System.err.println("Error parsing message: " + e.getMessage());
+            log.error("Error parsing message: " + e.getMessage());
         }
         return null;
     }
@@ -366,8 +409,7 @@ public class MqttCollectorService {
 
             return bmsInfo;
         } catch (Exception e) {
-            e.printStackTrace();
-            System.err.println("Error parsing info message: " + e.getMessage());
+            log.error("Error parsing info message: " + e.getMessage());
         }
         return null;
     }
@@ -434,8 +476,7 @@ public class MqttCollectorService {
 
             return bmsLog;
         } catch (Exception e) {
-            e.printStackTrace();
-            System.err.println("Error parsing log message: " + e.getMessage());
+            log.error("Error parsing log message: " + e.getMessage());
         }
         return null;
     }
@@ -476,11 +517,10 @@ public class MqttCollectorService {
             producer.send(record);
             producer.flush();
 
-            System.out.println("Data sent to Kafka successfully: " + kafkaMessage);
+            log.info("Data sent to Kafka successfully: {}", kafkaMessage);
 
         } catch (Exception e) {
-            e.printStackTrace();
-            System.err.println("Error processing log message: " + e.getMessage());
+            log.error("Error processing log message: {}", e.getMessage(), e);
         }
     }
 
