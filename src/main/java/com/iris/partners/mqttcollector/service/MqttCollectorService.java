@@ -83,7 +83,10 @@ public class MqttCollectorService {
      *
      * @param message the message
      */
-    @KafkaListener(topics = {"${kafka.consume.topics.application-sync}"}, groupId = "${kafka.consume.group-id}")
+    @KafkaListener(topics = {"${kafka.consume.topics.application-sync}"},
+        groupId = "${kafka.consume.group-id}", 
+        concurrency = "1" // 병렬 처리 제한
+    )
     public void consume(ConsumerRecord<?, Map<String, String>> message) {
         try {
             log.info("Resource list has been updated");
@@ -519,6 +522,7 @@ public class MqttCollectorService {
 
             log.info("Data sent to Kafka successfully: {}", kafkaMessage);
 
+            producer.close();
         } catch (Exception e) {
             log.error("Error processing log message: {}", e.getMessage(), e);
         }
