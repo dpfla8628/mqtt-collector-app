@@ -78,6 +78,16 @@ public class MqttCollectorService {
 
     private List<JSONObject> resourceList = new ArrayList<>(); // 장비 리스트
 
+    private KafkaProducer<String, String> producer; // KafkaProducer를 재사용하기 위한 필드
+
+    // Constructor with Kafka bootstrap servers
+    public MqttCollectorService() {
+        // Register Shutdown Hook
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            log.info("Shutdown hook triggered. Closing KafkaProducer...");
+            closeProducer();
+        }));
+    }
     /**
      * Consume.
      *
@@ -514,26 +524,40 @@ public class MqttCollectorService {
             // JSON 직렬화
             String kafkaMessage = objectMapper.writeValueAsString(kafkaData);
 
+
             // Kafka로 메시지 전송
-            KafkaProducer<String, String> producer = createKafkaProducer(); // KafkaProducer 생성 메서드 호출
+            KafkaProducer<String, String> kafkaProducer = getOrCreateKafkaProducer();
             ProducerRecord<String, String> record = new ProducerRecord<>(topic, kafkaMessage);
-            producer.send(record);
-            producer.flush();
-
-            log.info("Data sent to Kafka successfully: {}", kafkaMessage);
-
-            producer.close();
+            kafkaProducer.send(record, (metadata, exception) -> {
+                if (exception != null) {
+                    log.error("Error sending data to Kafka: {}", exception.getMessage(), exception);
+                } else {
+                    log.info("Data sent to Kafka successfully: {}", kafkaMessage);
+                }
+            });
         } catch (Exception e) {
             log.error("Error processing log message: {}", e.getMessage(), e);
         }
     }
 
-    private KafkaProducer<String, String> createKafkaProducer() {
-        // Kafka Producer 설정
-        Properties props = new Properties();
-        props.put("bootstrap.servers", bootstrapServers); // application.properties에서 로드한 값 사용
-        props.put("key.serializer", "org.apache.kafka.common.serialization.StringSerializer");
-        props.put("value.serializer", "org.apache.kafka.common.serialization.StringSerializer");
-        return new KafkaProducer<>(props);
+    // KafkaProducer 생성 또는 기존 프로듀서 반환
+    private synchronized KafkaProducer<String, String> getOrCreateKafkaProducer() {
+        if (producer == null) {
+            Properties props = new Properties();
+            props.put("bootstrap.servers", bootstrapServers); // application.properties에서 로드한 값 사용
+            props.put("key.serializer", "org.apache.kafka.common.serialization.StringSerializer");
+            props.put("value.serializer", "org.apache.kafka.common.serialization.StringSerializer");
+            producer = new KafkaProducer<>(props);
+            log.info("KafkaProducer created successfully");
+        }
+        return producer;
+    }
+    // 애플리케이션 종료 시 프로듀서 닫기
+    public void closeProducer() {
+        if (producer != null) {
+            producer.close();
+            log.info("KafkaProducer closed successfully");
+            producer = null; // 재생성 가능하도록 null로 설정
+        }
     }
 }
