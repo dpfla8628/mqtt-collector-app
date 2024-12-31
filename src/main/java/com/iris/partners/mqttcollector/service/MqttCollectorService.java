@@ -117,7 +117,7 @@ public class MqttCollectorService {
             log.error("Error consuming Kafka message", e);
         }
     }
-    @Scheduled(fixedRate = 1000)  // 1초마다 실행
+    @Scheduled(fixedRate = 300)  // 0.3초마다 실행
     private void processBulkInsert() {
         if (!messageList.isEmpty()) {
             // 배열에 쌓인 데이터를 Bulk Insert
