@@ -138,8 +138,6 @@ public class MqttCollectorService {
                     tcore_id = Integer.toString(resource.getInt("resourceId"));
                     messageMap.put("tcore_id", tcore_id);
                     count++;
-                } else {
-                    log.debug("No Resource found for the topic: {}. Unable to process data.", topic);
                 }
             }
             
@@ -198,7 +196,10 @@ public class MqttCollectorService {
                 }
                 // 데이터 처리 후 리스트 비우기
                 messageList.clear();
+            } else {
+                log.debug("No Resource found for the topic: {}. Unable to process data.", topic);
             }
+            messageList.clear();
         }
     }
 
