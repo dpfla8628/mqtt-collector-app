@@ -121,7 +121,6 @@ public class MqttCollectorService {
     }
     @Scheduled(fixedRate = 300)  // 0.3초마다 실행
     private void processBulkInsert() {
-        log.info("resourceList.size()"+resourceList.size());
         if (!messageList.isEmpty() && !resourceList.isEmpty()) {
             // 배열에 쌓인 데이터를 Bulk Insert
             log.info("Bulk Insert Start");
