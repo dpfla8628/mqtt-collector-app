@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -76,7 +77,8 @@ public class MqttCollectorService {
 
     List<Map<String, String>> messageList = new ArrayList<>(); // 메시지 리스트
 
-    private List<JSONObject> resourceList = new ArrayList<>(); // 장비 리스트
+    // 스레드 안전한 리스트로 변경
+    private List<JSONObject> resourceList = new CopyOnWriteArrayList<>(); // 장비 리스트
 
     private KafkaProducer<String, String> producer; // KafkaProducer를 재사용하기 위한 필드
 
@@ -102,16 +104,16 @@ public class MqttCollectorService {
             log.info("Resource list has been updated");
             ResourceData resourceData = (ResourceData) new ObjectMapper().readValue(String.valueOf(message.value()), ResourceData.class);
             JSONObject newResource = new JSONObject();
-            if (resourceData.getType().equals("CREATE")) {
+            if ("CREATE".equalsIgnoreCase(resourceData.getType().toString())) {
                 // 필요한 필드만 추출하여 새로운 JSON 객체 생성
                 newResource.put("resourceId", resourceData.getResourceId());
                 newResource.put("resourceName", resourceData.getMessage().getResourceName());
                 resourceList.add(newResource);
-            } else if (resourceData.getType().equals("DELETE")) {
+            } else if ("DELETE".equalsIgnoreCase(resourceData.getType().toString())) {
                 // DELETE 이벤트 처리: resourceId가 일치하는 항목 제거
-                resourceList.removeIf(resource -> 
-                resource.get("resourceId").toString().equals(resourceData.getResourceId())
-                );
+                resourceList.removeIf(resource -> {
+                    return resource.get("resourceId").toString().trim().equals(resourceData.getResourceId().toString().trim());
+                });
             }
         } catch (Exception e) {
             log.error("Error consuming Kafka message", e);
@@ -119,7 +121,8 @@ public class MqttCollectorService {
     }
     @Scheduled(fixedRate = 300)  // 0.3초마다 실행
     private void processBulkInsert() {
-        if (!messageList.isEmpty()) {
+        log.info("resourceList.size()"+resourceList.size());
+        if (!messageList.isEmpty() && !resourceList.isEmpty()) {
             // 배열에 쌓인 데이터를 Bulk Insert
             log.info("Bulk Insert Start");
                 
@@ -197,7 +200,7 @@ public class MqttCollectorService {
                 // 데이터 처리 후 리스트 비우기
                 messageList.clear();
             } else {
-                log.debug("No Resource found for the topic: {}. Unable to process data.", topic);
+                log.debug("No Matching Resource Found");
             }
             messageList.clear();
         }
@@ -290,7 +293,7 @@ public class MqttCollectorService {
             // MqttMessage testMessage = new MqttMessage(testMessagePayload.getBytes());
         
             // // messageArrived를 강제로 호출
-            // System.out.println("Simulating message arrival for testing...");
+            // log.info("Simulating message arrival for testing...");
             // try {
             //     callback.messageArrived(testTopic, testMessage);
             // } catch (Exception e) {
