@@ -236,7 +236,7 @@ public class MqttCollectorService {
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
                     String messagePayload = new String(message.getPayload());
-                    // log.info("Message received - Topic: {}, Message: {}", topic, messagePayload);
+                    log.debug("Message received - Topic: {}, Message: {}", topic, messagePayload);
 
                     // 메시지를 1초 단위로 List에 저장
                     Map<String, String> messageData = new HashMap<>();
