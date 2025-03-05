@@ -158,19 +158,19 @@ public class MqttCollectorService {
                     if (topic.contains("condition/")) {
                         name = "condition";
                         BmsCondition bmsCondition = processConditionMessage(messagePayload, tcore_id);
-                        if (bmsCondition != null) {
+                        if (bmsCondition != null && bmsCondition.getTcoreId() != null && !bmsCondition.getTcoreId().isEmpty()) {
                             conditionList.add(bmsCondition);
                         }
                     } else if (topic.contains("log/")) {
                         name = "log";
                         BmsLog bmsLog = processLogMessage(messagePayload, tcore_id);
-                        if (bmsLog != null) {
+                        if (bmsLog != null && bmsLog.getTcoreId() != null && !bmsLog.getTcoreId().isEmpty()) {
                             logList.add(bmsLog);
                         }
                     } else if (topic.contains("info/")) {
                         name = "info";
                         BmsInfo bmsinfo = processInfoMessage(messagePayload, tcore_id);
-                        if (bmsinfo != null) {
+                        if (bmsinfo != null && bmsinfo.getTcoreId() != null && !bmsinfo.getTcoreId().isEmpty()) {
                             infoList.add(bmsinfo);
                         }
                     }
