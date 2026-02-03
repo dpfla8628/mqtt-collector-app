@@ -133,12 +133,12 @@ public class MqttCollectorService {
             for (Map<String, String> messageMap : messageList) {
                 String topic = messageMap.get("topic");
                 String resourceName = extractResourceNameWithRegex(topic);
-                String tcore_id = null;
+                String device_id = null;
                 
                 JSONObject resource = resourceMap.get(resourceName);
                 if (resource != null) {
-                    tcore_id = Integer.toString(resource.getInt("resourceId"));
-                    messageMap.put("tcore_id", tcore_id);
+                    device_id = Integer.toString(resource.getInt("resourceId"));
+                    messageMap.put("device_id", device_id);
                     count++;
                 }
             }
@@ -153,24 +153,24 @@ public class MqttCollectorService {
                 for (Map<String, String> messageMap : messageList) {
                     String messagePayload = messageMap.get("message");  // "message" 키에 해당하는 값 추출
                     String topic = messageMap.get("topic");  // "topic" 키에 해당하는 값 추출
-                    String tcore_id = messageMap.get("tcore_id");  // "tcore_id" 키에 해당하는 값 추출
+                    String device_id = messageMap.get("device_id");  // "device_id" 키에 해당하는 값 추출
                     // 2. 각 토픽에 맞게 데이터 처리 및 PGSQL Insert
                     if (topic.contains("condition/")) {
                         name = "condition";
-                        BmsCondition bmsCondition = processConditionMessage(messagePayload, tcore_id);
-                        if (bmsCondition != null && bmsCondition.getTcoreId() != null && !bmsCondition.getTcoreId().isEmpty()) {
+                        BmsCondition bmsCondition = processConditionMessage(messagePayload, device_id);
+                        if (bmsCondition != null && bmsCondition.getDeviceId() != null && !bmsCondition.getDeviceId().isEmpty()) {
                             conditionList.add(bmsCondition);
                         }
                     } else if (topic.contains("log/")) {
                         name = "log";
-                        BmsLog bmsLog = processLogMessage(messagePayload, tcore_id);
-                        if (bmsLog != null && bmsLog.getTcoreId() != null && !bmsLog.getTcoreId().isEmpty()) {
+                        BmsLog bmsLog = processLogMessage(messagePayload, device_id);
+                        if (bmsLog != null && bmsLog.getDeviceId() != null && !bmsLog.getDeviceId().isEmpty()) {
                             logList.add(bmsLog);
                         }
                     } else if (topic.contains("info/")) {
                         name = "info";
-                        BmsInfo bmsinfo = processInfoMessage(messagePayload, tcore_id);
-                        if (bmsinfo != null && bmsinfo.getTcoreId() != null && !bmsinfo.getTcoreId().isEmpty()) {
+                        BmsInfo bmsinfo = processInfoMessage(messagePayload, device_id);
+                        if (bmsinfo != null && bmsinfo.getDeviceId() != null && !bmsinfo.getDeviceId().isEmpty()) {
                             infoList.add(bmsinfo);
                         }
                     }
@@ -192,9 +192,9 @@ public class MqttCollectorService {
                 }
                 for (Map<String, String> messageMap : messageList) {
                     String messagePayload = messageMap.get("message");  // "message" 키에 해당하는 값 추출
-                    String tcore_id = messageMap.get("tcore_id");  // "tcore_id" 키에 해당하는 값 추출
+                    String device_id = messageMap.get("device_id");  // "device_id" 키에 해당하는 값 추출
                     // 3. kafka 전송
-                    mqttKafkaProducer(messagePayload, tcore_id, name);
+                    mqttKafkaProducer(messagePayload, device_id, name);
                 }
                 // 데이터 처리 후 리스트 비우기
                 messageList.clear();
@@ -208,7 +208,6 @@ public class MqttCollectorService {
     public void monitoring() {
         try {
             // 1. 전체 장비 정보 조회
-            // linkaidata-master01
             resourceList = getAllResourceList();
 
             // MQTT 클라이언트 생성
@@ -378,7 +377,7 @@ public class MqttCollectorService {
         return resourceList;
     }
     // Condition MQTT 메시지를 DB에 저장하는 메소드
-    private BmsCondition processConditionMessage(String message, String tcore_id) {
+    private BmsCondition processConditionMessage(String message, String device_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -386,7 +385,7 @@ public class MqttCollectorService {
     
             // 각 필드 추출 및 null 체크
             BmsCondition bmsCondition = new BmsCondition();
-            bmsCondition.setTcoreId(tcore_id);
+            bmsCondition.setDeviceId(device_id);
             bmsCondition.setCollectDatetime(new Timestamp(System.currentTimeMillis()));
             bmsCondition.setLat(jsonNode.has("lat") ? jsonNode.get("lat").asDouble(0.0) : null); // 0.0은 기본값
             bmsCondition.setLon(jsonNode.has("lon") ? jsonNode.get("lon").asDouble(0.0) : null);
@@ -408,7 +407,7 @@ public class MqttCollectorService {
         return null;
     }
     // Info MQTT 메시지를 DB에 저장하는 메소드
-    private BmsInfo processInfoMessage(String message, String tcore_id) {
+    private BmsInfo processInfoMessage(String message, String device_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -416,7 +415,7 @@ public class MqttCollectorService {
 
             // BmsInfo 객체 생성
             BmsInfo bmsInfo = new BmsInfo();
-            bmsInfo.setTcoreId(tcore_id);
+            bmsInfo.setDeviceId(device_id);
             bmsInfo.setSwVer1(jsonNode.has("sw_ver1") ? jsonNode.get("sw_ver1").asText() : null);
             bmsInfo.setSwVer2(jsonNode.has("sw_ver2") ? jsonNode.get("sw_ver2").asText() : null);
             bmsInfo.setSwVer3(jsonNode.has("sw_ver3") ? jsonNode.get("sw_ver3").asText() : null);
@@ -430,7 +429,7 @@ public class MqttCollectorService {
         return null;
     }
     // Log MQTT 메시지를 DB에 저장하는 메소드
-    private BmsLog processLogMessage(String message, String tcore_id) {
+    private BmsLog processLogMessage(String message, String device_id) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -438,7 +437,7 @@ public class MqttCollectorService {
 
             // BmsLog 객체 생성
             BmsLog bmsLog = new BmsLog();
-            bmsLog.setTcoreId(tcore_id);
+            bmsLog.setDeviceId(device_id);
             bmsLog.setCollectDatetime(new Timestamp(System.currentTimeMillis()));
             bmsLog.setErrCode(jsonNode.has("err_code") ? jsonNode.get("err_code").asInt() : null);
             bmsLog.setEgTime(jsonNode.has("eg_time") ? jsonNode.get("eg_time").floatValue() : null);
@@ -497,7 +496,7 @@ public class MqttCollectorService {
         return null;
     }
     // 메시지 처리 및 Kafka 전송
-    public void mqttKafkaProducer(String messagePayload, String tcore_id, String name) {
+    public void mqttKafkaProducer(String messagePayload, String device_id, String name) {
         try {
             // JSON 파싱
             ObjectMapper objectMapper = new ObjectMapper();
@@ -518,7 +517,7 @@ public class MqttCollectorService {
 
             // tags 구성
             Map<String, String> tags = new HashMap<>();
-            tags.put("tcore_id", tcore_id); // 장비 ID
+            tags.put("device_id", device_id); // 장비 ID
             kafkaData.put("tags", tags);
 
             // timestamp 구성

@@ -9,7 +9,7 @@ import lombok.Setter;
 @Setter
 @Getter
 public class BmsInfo {
-    private String tcoreId;
+    private String deviceId;
     private String swVer1;  // S/W Ver1
     private String swVer2;  // S/W Ver2
     private String swVer3;  // S/W Ver3
